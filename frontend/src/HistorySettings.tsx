@@ -167,16 +167,16 @@ export function HistorySettings({ disabled }: { disabled: boolean }) {
         </span>
       </div>
       {error && (
-        <p className="setting-error" role="alert">
-          {translateError(error)}{" "}
+        <div className="setting-error-row" role="alert">
+          <p className="setting-error">{translateError(error)}</p>
           <button
-            className="secondary"
+            className="secondary inline-retry"
             disabled={busy || disabled}
             onClick={() => void refresh()}
           >
             {t("重试")}
           </button>
-        </p>
+        </div>
       )}
     </div>
   );

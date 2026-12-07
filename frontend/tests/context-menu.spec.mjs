@@ -48,7 +48,7 @@ test("context deletion removes the clicked record and preserves its neighbours",
   await expect(link(page)).toHaveCount(0);
   await expect(page.locator(".clip")).toHaveCount(7);
   await expect(page.locator(".clip.selected")).toContainText("项目笔记");
-  await expect(search(page)).toBeFocused();
+  await expect(page.locator(".clip.selected")).toBeFocused();
   await expect(menu(page)).toHaveCount(0);
 });
 
@@ -85,9 +85,15 @@ test("menu Escape keeps search; menu keys never invoke history paste or Delete",
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await expect(search(page)).toHaveValue("https");
-  await expect(search(page)).toBeFocused();
+  await expect(link(page)).toBeFocused();
   await link(page).click({ button: "right" });
-  await page.keyboard.press("ArrowDown");
+  await expect(
+    menu(page).getByRole("menuitem", { name: "复制", exact: true }),
+  ).toBeVisible();
+  await expect(
+    menu(page).getByRole("menuitem", { name: "查看内容", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("End");
   await expect(
     menu(page).getByRole("menuitem", { name: "删除" }),
   ).toBeFocused();
@@ -138,6 +144,8 @@ test("image cards support the same menu operations", async ({ page }) => {
   await expect(picture.locator(".starred")).toHaveCount(1);
   await picture.locator("img").click({ button: "right" });
   await menu(page).getByRole("menuitem", { name: "删除", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "删除记录" })).toBeVisible();
+  await page.getByRole("button", { name: "确认删除", exact: true }).click();
   await expect(page.locator(".clip")).toHaveCount(7);
   await expect(page.locator(".clip.selected")).toContainText(
     "这条记录同时包含文字和图片",

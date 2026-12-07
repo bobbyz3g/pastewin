@@ -9,13 +9,14 @@ import {
 } from "react";
 import {
   Check,
+  CircleAlert,
   Clipboard,
   ClipboardPaste,
   Copy,
+  Eye,
   FileText,
   Image as ImageIcon,
   Link2,
-  ScanText,
   Search,
   Settings,
   Star,
@@ -48,11 +49,22 @@ const recordTime = (value: number, language: string) => {
     return time(value, language);
   return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`;
 };
+const detailTime = (value: number, language: string) => {
+  const date = new Date(value);
+  const today = new Date();
+  if (
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate()
+  )
+    return time(value, language);
+  return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")} ${time(value, language)}`;
+};
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 const imageInfo = (entry: Entry) =>
-  `${entry.imageWidth} × ${entry.imageHeight} · ${entry.imageBytes < 1048576 ? `${Math.max(1, Math.round(entry.imageBytes / 1024))} KiB` : `${(entry.imageBytes / 1048576).toFixed(1)} MiB`}`;
+  `${entry.imageWidth} × ${entry.imageHeight} · ${entry.imageBytes < 1e6 ? `${Math.max(1, Math.round(entry.imageBytes / 1000))} KB` : `${(entry.imageBytes / 1e6).toFixed(1)} MB`}`;
 
 function Picture({
   entry,
@@ -126,13 +138,18 @@ export default function App() {
     ),
     [settings, setSettings] = useState(false),
     [details, setDetails] = useState(false),
-    [confirmClear, setConfirmClear] = useState(false);
+    [confirmClear, setConfirmClear] = useState(false),
+    [confirmDeletePinned, setConfirmDeletePinned] = useState<Entry | null>(
+      null,
+    );
   const [autoStart, setAutoStart] = useState<boolean | null>(null),
     [autoStartError, setAutoStartError] = useState("");
   const searchRef = useRef<HTMLInputElement>(null),
     listRef = useRef<HTMLElement>(null),
     dialogRef = useRef<HTMLDialogElement>(null),
     detailRef = useRef<HTMLDialogElement>(null),
+    deleteDialogRef = useRef<HTMLDialogElement>(null),
+    cancelDeleteRef = useRef<HTMLButtonElement>(null),
     previewContentRef = useRef<HTMLDivElement>(null),
     noticeTimer = useRef<ReturnType<typeof setTimeout>>(),
     scrollTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -168,13 +185,25 @@ export default function App() {
     contextMenu && selected === contextMenu.id
       ? page.entries.find((item) => item.id === contextMenu.id)
       : undefined;
-  const closeMenu = useCallback((restoreFocus = false) => {
-    setContextMenu(null);
-    if (restoreFocus) searchRef.current?.focus({ preventScroll: true });
-  }, []);
+  const restoreListFocus = useCallback(() => {
+    const selectedCard =
+      listRef.current?.querySelector<HTMLButtonElement>(".clip.selected");
+    if (selectedCard) selectedCard.focus({ preventScroll: true });
+    else if (page.entries.length > 0)
+      listRef.current?.focus({ preventScroll: true });
+    else searchRef.current?.focus({ preventScroll: true });
+  }, [page.entries.length]);
+  const pendingDeleteFocusId = useRef<number | null>(null);
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      setContextMenu(null);
+      if (restoreFocus) restoreListFocus();
+    },
+    [restoreListFocus],
+  );
   useEffect(() => {
     closeMenu();
-  }, [query, pinned, settings, details, closeMenu]);
+  }, [query, pinned, settings, details, confirmDeletePinned, closeMenu]);
   useEffect(() => {
     if (contextMenu && !menuEntry) closeMenu(true);
   }, [contextMenu, menuEntry, closeMenu]);
@@ -210,9 +239,11 @@ export default function App() {
           // Close the modal before focusing search; dialog.close restores focus.
           dialogRef.current?.close();
           detailRef.current?.close();
+          deleteDialogRef.current?.close();
           setSettings(false);
           setDetails(false);
           setConfirmClear(false);
+          setConfirmDeletePinned(null);
           setEntry(null);
           reopen();
           searchRef.current?.focus();
@@ -243,6 +274,13 @@ export default function App() {
     if (settings && !d?.open) d?.showModal();
     else if (!settings && d?.open) d.close();
   }, [settings]);
+  const loadAutoStart = useCallback(() => {
+    setAutoStart(null);
+    setAutoStartError("");
+    return api("AutoStart")
+      .then((value) => setAutoStart(value))
+      .catch((error) => setAutoStartError(errorText(error)));
+  }, []);
   useEffect(() => {
     if (!settings) return;
     let active = true;
@@ -260,6 +298,13 @@ export default function App() {
     };
   }, [settings]);
   useLayoutEffect(() => {
+    const d = deleteDialogRef.current;
+    if (confirmDeletePinned && d && !d.open) {
+      d.showModal();
+      cancelDeleteRef.current?.focus({ preventScroll: true });
+    } else if (!confirmDeletePinned && d?.open) d.close();
+  }, [confirmDeletePinned]);
+  useLayoutEffect(() => {
     const d = detailRef.current;
     if (details && d && !d.open) {
       d.showModal();
@@ -271,10 +316,20 @@ export default function App() {
   }, [page, following]);
   useEffect(() => {
     if (contextMenu) return;
-    listRef.current
-      ?.querySelector(".clip.selected")
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+    const card =
+      listRef.current?.querySelector<HTMLButtonElement>(".clip.selected");
+    card?.scrollIntoView({ block: "nearest" });
+    if (
+      pendingDeleteFocusId.current !== null &&
+      selected !== pendingDeleteFocusId.current
+    ) {
+      pendingDeleteFocusId.current = null;
+      if (card) card.focus({ preventScroll: true });
+      else if (page.entries.length === 0)
+        searchRef.current?.focus({ preventScroll: true });
+      else listRef.current?.focus({ preventScroll: true });
+    }
+  }, [selected, page.entries.length, contextMenu]);
   const perform = useCallback(
     async (action: () => Promise<unknown>, message?: string) => {
       stopFollowing();
@@ -303,22 +358,38 @@ export default function App() {
   }, [selected, perform, t]);
   const deleteEntry = useCallback(
     (id: number) => {
+      if (
+        document.activeElement &&
+        listRef.current?.contains(document.activeElement)
+      )
+        pendingDeleteFocusId.current = id;
       void perform(() => api("Delete", id), t("已删除记录"));
     },
     [perform, t],
+  );
+  const requestDelete = useCallback(
+    (item: Entry) => {
+      if (item.pinned) {
+        setConfirmDeletePinned(item);
+        return;
+      }
+      deleteEntry(item.id);
+    },
+    [deleteEntry],
   );
   const togglePin = useCallback(
     (item: Pick<Entry, "id" | "pinned">) => {
       void perform(() => api("Pin", item.id, !item.pinned));
     },
-    [perform, t],
+    [perform],
   );
   const deleteSelected = useCallback(() => {
-    if (selected !== null) deleteEntry(selected);
-  }, [selected, deleteEntry]);
+    if (selectedItem) requestDelete(selectedItem);
+  }, [selectedItem, requestDelete]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing || settings || contextMenu) return;
+      if (e.isComposing || settings || contextMenu || confirmDeletePinned)
+        return;
       if (e.key === " ") {
         const target = e.target;
         if (
@@ -344,7 +415,22 @@ export default function App() {
         }
         return;
       }
-      if (details) return;
+      if (details) {
+        if (e.key === "Enter" && !e.repeat) {
+          const target = e.target as HTMLElement;
+          if (target.closest("button")) return;
+          if (window.getSelection()?.toString()) return;
+          if (e.ctrlKey && entry) {
+            e.preventDefault();
+            copy();
+          } else if (!e.ctrlKey && entry && status?.canPaste) {
+            e.preventDefault();
+            setDetails(false);
+            paste();
+          }
+        }
+        return;
+      }
       if (e.key === "Delete") {
         const target = e.target;
         const editing =
@@ -378,6 +464,15 @@ export default function App() {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const index = page.entries.findIndex((x) => x.id === selected);
+        if (
+          e.key === "ArrowDown" &&
+          index >= page.entries.length - 1 &&
+          page.entries.length < page.total &&
+          !busy &&
+          !loading
+        ) {
+          void more().catch(fail);
+        }
         const next = Math.max(
           0,
           Math.min(
@@ -391,7 +486,7 @@ export default function App() {
       }
       if (e.key === "Enter") {
         const target = e.target as HTMLElement;
-        if (target.tagName === "BUTTON") return;
+        if (target.closest("button:not(.clip)")) return;
         e.preventDefault();
         if (e.ctrlKey) copy();
         else paste();
@@ -403,10 +498,16 @@ export default function App() {
     contextMenu,
     settings,
     details,
+    confirmDeletePinned,
     query,
     page,
     selected,
     selectedItem,
+    entry,
+    status,
+    busy,
+    loading,
+    more,
     copy,
     paste,
     deleteSelected,
@@ -510,7 +611,7 @@ export default function App() {
       <main
         ref={listRef}
         tabIndex={-1}
-        className="clip-list"
+        className={`clip-list ${loading && page.entries.length > 0 ? "is-loading" : ""}`}
         aria-label={t("剪贴板历史")}
         aria-busy={loading}
         onScroll={() => {
@@ -530,9 +631,18 @@ export default function App() {
           scrollTimer.current = setTimeout(() => {
             list.classList.remove("scrolling");
           }, 1000);
+
+          if (
+            !busy &&
+            !loading &&
+            page.entries.length < page.total &&
+            list.scrollTop + list.clientHeight >= list.scrollHeight - 120
+          ) {
+            void more().catch(fail);
+          }
         }}
       >
-        {loading ? (
+        {loading && page.entries.length === 0 ? (
           <div className="empty-list">{t("正在读取历史…")}</div>
         ) : page.entries.length === 0 ? (
           <div className="empty-list">
@@ -548,15 +658,20 @@ export default function App() {
               {query
                 ? t("换个关键词再试试")
                 : pinned
-                  ? t("选中一条记录，点击下方星标。")
-                  : t("复制文字或图片后，就能在这里随时找回。")}
+                  ? t("在「全部」中选中记录，点击星标或右键收藏")
+                  : t("复制文字或图片后，就能在这里随时找回")}
             </p>
             {!query && !pinned && <kbd>Ctrl + Shift + V</kbd>}
           </div>
         ) : (
-          page.entries.map((item) => (
+          page.entries.map((item, index) => (
             <button
               key={item.id}
+              tabIndex={
+                selected === item.id || (selected === null && index === 0)
+                  ? 0
+                  : -1
+              }
               className={`clip ${item.hasImage ? "has-image" : ""} ${selected === item.id ? "selected" : ""}`}
               aria-pressed={selected === item.id}
               aria-haspopup="menu"
@@ -592,18 +707,29 @@ export default function App() {
               }}
               onClick={() => setSelected(item.id)}
               onDoubleClick={() => void perform(() => api("Paste", item.id))}
-              title={t("单击选择，双击粘贴，右键收藏或删除")}
             >
-              <span className="clip-meta">
-                <span className="clip-kind">
-                  <SourceIcon entry={item} />
+              <span className="clip-kind">
+                <SourceIcon entry={item} />
+              </span>
+              <span className="clip-header">
+                {item.sourceName && (
+                  <span className="clip-source" title={item.sourceName}>
+                    {item.sourceName}
+                  </span>
+                )}
+                <span className="clip-meta-end">
                   {item.pinned && (
-                    <Star size={11} className="starred" fill="currentColor" />
+                    <Star
+                      size={11}
+                      className="starred"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    />
                   )}
+                  <time dateTime={new Date(item.updatedAt).toISOString()}>
+                    {recordTime(item.updatedAt, language)}
+                  </time>
                 </span>
-                <time dateTime={new Date(item.updatedAt).toISOString()}>
-                  {recordTime(item.updatedAt, language)}
-                </time>
               </span>
               {item.hasImage && (
                 <>
@@ -640,15 +766,32 @@ export default function App() {
           x={contextMenu.x}
           y={contextMenu.y}
           pinned={menuEntry.pinned}
+          canPaste={Boolean(status?.canPaste)}
           busy={busy}
           onClose={closeMenu}
+          onPaste={() => {
+            closeMenu();
+            void perform(() => api("Paste", menuEntry.id));
+          }}
+          onCopy={() => {
+            closeMenu(true);
+            void perform(
+              () => api("Copy", menuEntry.id),
+              preview ? t("预览：已模拟复制") : t("已复制到剪贴板"),
+            );
+          }}
+          onPreview={() => {
+            closeMenu();
+            setDetails(true);
+          }}
           onPin={() => {
             closeMenu(true);
             togglePin(menuEntry);
           }}
           onDelete={() => {
+            pendingDeleteFocusId.current = menuEntry.id;
             closeMenu(true);
-            deleteEntry(menuEntry.id);
+            requestDelete(menuEntry);
           }}
         />
       )}
@@ -660,11 +803,11 @@ export default function App() {
         <button
           className="icon-button"
           aria-label={t("查看内容")}
-          title={t("查看内容")}
+          title={t("查看内容 · Space")}
           disabled={!selectedItem}
           onClick={() => setDetails(true)}
         >
-          <ScanText size={16} />
+          <Eye size={16} />
         </button>
         <button
           className={`icon-button ${selectedItem?.pinned ? "starred" : ""}`}
@@ -674,7 +817,7 @@ export default function App() {
           onClick={() => selectedItem && togglePin(selectedItem)}
         >
           <Star
-            size={15}
+            size={16}
             fill={selectedItem?.pinned ? "currentColor" : "none"}
           />
         </button>
@@ -685,7 +828,7 @@ export default function App() {
           disabled={busy || !selectedItem}
           onClick={copy}
         >
-          <Copy size={15} />
+          <Copy size={16} />
         </button>
         <button
           className="icon-button delete-button"
@@ -695,7 +838,7 @@ export default function App() {
           disabled={busy || !selectedItem}
           onClick={deleteSelected}
         >
-          <Trash2 size={15} />
+          <Trash2 size={16} />
         </button>
         <span className="action-spacer" />
         <button
@@ -708,7 +851,7 @@ export default function App() {
               : t("在目标应用中按 Ctrl+Shift+V 唤起后粘贴")
           }
         >
-          <ClipboardPaste size={14} />
+          <ClipboardPaste size={15} />
           {t("粘贴")}
         </button>
       </div>
@@ -736,12 +879,23 @@ export default function App() {
             aria-label={t("关闭预览")}
             onClick={() => setDetails(false)}
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
         <div className="preview-meta">
           {entry
-            ? `${entry.hasImage ? imageInfo(entry) : t("{count} 字符", { count: entry.characters.toLocaleString(language) })} · ${time(entry.updatedAt, language)}`
+            ? [
+                entry.sourceName,
+                entry.hasImage ? imageInfo(entry) : "",
+                entry.characters > 0
+                  ? t("{count} 字符", {
+                      count: entry.characters.toLocaleString(language),
+                    })
+                  : "",
+                detailTime(entry.updatedAt, language),
+              ]
+                .filter(Boolean)
+                .join(" · ")
             : t("正在读取…")}
         </div>
         <div className="preview-content" ref={previewContentRef} tabIndex={-1}>
@@ -753,7 +907,9 @@ export default function App() {
             </pre>
           )}
         </div>
-        <div className="preview-actions">
+        <div
+          className={`preview-actions ${entry?.hasImage && entry.characters > 0 ? "mixed" : ""}`}
+        >
           <button
             className="secondary"
             disabled={busy || !entry}
@@ -794,7 +950,7 @@ export default function App() {
           </button>
           {entry?.hasImage && entry.characters > 0 && (
             <button
-              className="primary"
+              className="secondary"
               disabled={busy || !status?.canPaste}
               onClick={() => {
                 setDetails(false);
@@ -808,13 +964,64 @@ export default function App() {
         </div>
       </dialog>
 
+      <dialog
+        ref={deleteDialogRef}
+        className="confirm-dialog"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat && !e.nativeEvent.isComposing)
+            setConfirmDeletePinned(null);
+        }}
+        onCancel={(e) => {
+          e.preventDefault();
+          setConfirmDeletePinned(null);
+        }}
+        onClose={() => setConfirmDeletePinned(null)}
+        aria-labelledby="confirm-delete-title"
+      >
+        <div className="dialog-heading">
+          <h2 id="confirm-delete-title">{t("删除记录")}</h2>
+          <button
+            className="icon-button"
+            aria-label={t("关闭")}
+            onClick={() => setConfirmDeletePinned(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <p className="confirm-message">{t("删除这条已收藏记录？无法恢复。")}</p>
+        <div className="dialog-footer confirm-actions">
+          <button
+            ref={cancelDeleteRef}
+            className="secondary"
+            disabled={busy}
+            onClick={() => setConfirmDeletePinned(null)}
+          >
+            {t("取消")}
+          </button>
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={() => {
+              const target = confirmDeletePinned;
+              setConfirmDeletePinned(null);
+              if (target) deleteEntry(target.id);
+            }}
+          >
+            {t("确认删除")}
+          </button>
+        </div>
+      </dialog>
+
       {notice &&
         createPortal(
           <div
-            className={`toast ${notice.error ? "error" : ""}`}
+            className={`toast ${notice.error ? "error" : ""} ${details || settings || confirmDeletePinned ? "in-dialog" : ""}`}
             role={notice.error ? "alert" : "status"}
           >
-            {notice.error ? <X size={17} /> : <Check size={17} />}
+            {notice.error ? <CircleAlert size={17} /> : <Check size={17} />}
             <span>
               {notice.error ? translateError(notice.text) : notice.text}
             </span>
@@ -822,8 +1029,13 @@ export default function App() {
               <X size={15} />
             </button>
           </div>,
-          (details ? detailRef.current : settings ? dialogRef.current : null) ??
-            document.body,
+          (confirmDeletePinned
+            ? deleteDialogRef.current
+            : details
+              ? detailRef.current
+              : settings
+                ? dialogRef.current
+                : null) ?? document.body,
         )}
       <dialog
         ref={dialogRef}
@@ -849,104 +1061,117 @@ export default function App() {
       >
         <div className="dialog-heading">
           <h2 id="settings-title">{t("设置")}</h2>
-          <button aria-label={t("关闭设置")} onClick={() => setSettings(false)}>
-            <X size={20} />
-          </button>
-        </div>
-        <div className="setting-row">
-          <div>
-            <label htmlFor="language-select">
-              <strong>{t("语言")}</strong>
-            </label>
-          </div>
-          <select
-            id="language-select"
-            value={language}
-            disabled={busy}
-            onKeyDown={(event) => {
-              // Customizable select pickers don't apply Home/End while closed.
-              // Preserve the native select shortcut used by keyboard users.
-              if (
-                (event.key !== "Home" && event.key !== "End") ||
-                event.currentTarget.matches(":open")
-              )
-                return;
-              event.preventDefault();
-              const value = event.key === "Home" ? "zh-CN" : "en";
-              void perform(async () => {
-                await setLanguage(value);
-                setNotice(null);
-              });
-            }}
-            onChange={(event) => {
-              const value = event.target.value;
-              void perform(async () => {
-                await setLanguage(value);
-                setNotice(null);
-              });
-            }}
-          >
-            <option value="zh-CN">简体中文</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <div className="setting-row">
-          <div>
-            <strong id="capture-label">{t("自动记录")}</strong>
-          </div>
           <button
-            className="startup-switch"
-            role="switch"
-            aria-checked={status != null && !status.paused}
-            aria-labelledby="capture-label"
-            disabled={busy || !status}
-            onClick={() =>
-              void perform(() => api("SetPaused", !status?.paused))
-            }
+            className="icon-button"
+            aria-label={t("关闭设置")}
+            onClick={() => setSettings(false)}
           >
-            <span className="switch-track" aria-hidden="true">
-              <span />
-            </span>
+            <X size={16} />
           </button>
         </div>
-        <div className="setting-row">
-          <div>
-            <strong>{t("打开面板")}</strong>
+        <div className="settings-body">
+          <div className="setting-row">
+            <div>
+              <label htmlFor="language-select">
+                <strong>{t("语言")}</strong>
+              </label>
+            </div>
+            <select
+              id="language-select"
+              value={language}
+              disabled={busy}
+              onKeyDown={(event) => {
+                // Customizable select pickers don't apply Home/End while closed.
+                // Preserve the native select shortcut used by keyboard users.
+                if (
+                  (event.key !== "Home" && event.key !== "End") ||
+                  event.currentTarget.matches(":open")
+                )
+                  return;
+                event.preventDefault();
+                const value = event.key === "Home" ? "zh-CN" : "en";
+                void perform(async () => {
+                  await setLanguage(value);
+                  setNotice(null);
+                });
+              }}
+              onChange={(event) => {
+                const value = event.target.value;
+                void perform(async () => {
+                  await setLanguage(value);
+                  setNotice(null);
+                });
+              }}
+            >
+              <option value="zh-CN">简体中文</option>
+              <option value="en">English</option>
+            </select>
           </div>
-          <kbd>Ctrl + Shift + V</kbd>
-        </div>
-        <div className="setting-row">
-          <div>
-            <strong id="autostart-label">{t("开机启动")}</strong>
-            {autoStartError && (
-              <p className="setting-error" role="alert">
-                {t("{error}。请关闭设置后重试。", {
-                  error: translateError(autoStartError),
-                })}
-              </p>
-            )}
+          <div className="setting-row">
+            <div>
+              <strong id="capture-label">{t("记录剪贴板")}</strong>
+            </div>
+            <button
+              className="startup-switch"
+              role="switch"
+              aria-checked={status != null && !status.paused}
+              aria-labelledby="capture-label"
+              disabled={busy || !status}
+              onClick={() =>
+                void perform(() => api("SetPaused", !status?.paused))
+              }
+            >
+              <span className="switch-track" aria-hidden="true">
+                <span />
+              </span>
+            </button>
           </div>
-          <button
-            className="startup-switch"
-            role="switch"
-            aria-checked={autoStart === true}
-            aria-labelledby="autostart-label"
-            disabled={busy || autoStart === null}
-            onClick={() =>
-              void perform(async () => {
-                const enabled = await api("SetAutoStart", !autoStart);
-                setAutoStart(enabled);
-                if (preview) notify(t("仅供预览，未更改开机启动。"));
-              })
-            }
-          >
-            <span className="switch-track" aria-hidden="true">
-              <span />
-            </span>
-          </button>
+          <div className="setting-row">
+            <div>
+              <strong>{t("打开面板")}</strong>
+            </div>
+            <kbd>Ctrl + Shift + V</kbd>
+          </div>
+          <div className="setting-row">
+            <div>
+              <strong id="autostart-label">{t("开机启动")}</strong>
+              {autoStartError && (
+                <div className="setting-error-row" role="alert">
+                  <p className="setting-error">
+                    {translateError(autoStartError)}
+                  </p>
+                  <button
+                    className="secondary inline-retry"
+                    disabled={busy}
+                    onClick={() => void loadAutoStart()}
+                  >
+                    {t("重试")}
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              className="startup-switch"
+              role="switch"
+              aria-checked={autoStart === true}
+              aria-labelledby="autostart-label"
+              disabled={busy || autoStart === null}
+              onClick={() =>
+                void perform(async () => {
+                  const enabled = await api("SetAutoStart", !autoStart);
+                  setAutoStart(enabled);
+                  if (preview) notify(t("仅供预览，未更改开机启动。"));
+                })
+              }
+            >
+              <span className="switch-track" aria-hidden="true">
+                <span />
+              </span>
+            </button>
+          </div>
+          {settings && <HistorySettings disabled={busy} />}
+          {settings && <UpdateCheck version={buildInfo.fixed.file_version} />}
         </div>
-        {settings && <HistorySettings disabled={busy} />}
-        {settings && <UpdateCheck version={buildInfo.fixed.file_version} />}
         <div className={`dialog-footer ${confirmClear ? "confirm-clear" : ""}`}>
           {confirmClear ? (
             <>
@@ -979,7 +1204,7 @@ export default function App() {
                 onClick={() => setConfirmClear(true)}
               >
                 <Trash2 size={15} />
-                {t("清理记录")}
+                {t("清理未收藏")}
               </button>
               <button
                 className="secondary"

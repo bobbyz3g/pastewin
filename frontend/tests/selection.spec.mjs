@@ -221,6 +221,16 @@ test("deletion selects the next neighbour, then previous, then empty", async ({
   await search(page).press("Delete");
   await expect(selected(page)).toContainText("记录 1 中文测试");
   await search(page).press("Delete");
+  // Record 1 is pinned, so deleting requires explicit confirmation.
+  const confirm = page.getByRole("dialog", { name: "删除记录" });
+  await expect(confirm).toBeVisible();
+  await expect(
+    confirm.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(selected(page)).toContainText("记录 1 中文测试");
+  await page.keyboard.press("Delete");
+  await confirm.getByRole("button", { name: "确认删除", exact: true }).click();
   await expect(selected(page)).toHaveCount(0);
   await expect(page.getByText("从第一次复制开始")).toBeVisible();
   await expect(
@@ -400,3 +410,28 @@ for (const kind of ["preview", "settings"]) {
     await expect.poll(() => page.evaluate(() => window.hideCalls)).toBe(1);
   });
 }
+
+test("clicking a card still allows Enter to paste, Ctrl+Enter to copy, and preview Enter to paste", async ({
+  page,
+}) => {
+  const card = page.locator(".clip").nth(2);
+  await card.click();
+  await expect(card).toBeFocused();
+  await page.keyboard.press("Control+Enter");
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.copies))
+    .toEqual([3]);
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.pastes))
+    .toEqual([3]);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("dialog", { name: "内容预览" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "内容预览" }),
+  ).not.toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.pastes))
+    .toEqual([3, 3]);
+});

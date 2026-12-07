@@ -145,16 +145,23 @@
 
 .entry-menu button {
   border-radius: 7px;
+  transition: none;
 }
 
-.entry-menu button:focus,
-.entry-menu button:hover {
+.entry-menu button:not(:focus):hover {
+  background: transparent;
+}
+
+.entry-menu button:focus:not(:disabled) {
   color: #fff;
   background: #087fe9;
 }
 
-.entry-menu .entry-menu-delete:focus,
-.entry-menu .entry-menu-delete:hover {
+.entry-menu button:focus:not(:disabled) .menu-shortcut {
+  color: rgb(255 255 255 / 86%);
+}
+
+.entry-menu .entry-menu-delete:focus:not(:disabled) {
   color: #fff;
   background: #d93630;
 }
@@ -169,8 +176,9 @@
     var(--liquid-rim),
     var(--liquid-edge),
     0 3px 8px rgb(0 0 0 / 4%);
-  color: var(--text-primary);
-  font-weight: 500;
+  color: #c42b24;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .setting-row select {
@@ -275,9 +283,17 @@
 }
 
 .startup-switch {
-  min-width: 64px;
-  padding: 6px 8px;
-  border-radius: 14px;
+  min-width: auto;
+  padding: 4px 0;
+  border-radius: 1000px;
+}
+
+.startup-switch:hover {
+  background: transparent;
+}
+
+.startup-switch:hover:not(:disabled) .switch-track {
+  filter: brightness(1.04);
 }
 
 .switch-track {
@@ -309,12 +325,22 @@
   transform: translateX(18px);
 }
 
-.danger-text {
-  color: #c42b24;
-}
-
 .danger-text:hover {
   background: #fff0ee;
+}
+
+@media (max-width: 340px) {
+  .selection-actions {
+    inset: auto 10px 10px;
+    padding: 6px;
+  }
+  .selection-actions .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+  .selection-actions .paste-action {
+    padding-inline: 12px;
+  }
 }
 
 .danger {

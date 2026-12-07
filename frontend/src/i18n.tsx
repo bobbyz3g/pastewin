@@ -20,6 +20,9 @@ type I18n = {
   translateError: (value: string) => string;
 };
 const Context = createContext<I18n | null>(null);
+const chineseOverrides: Partial<Record<Message, string>> = {
+  收藏操作: "收藏",
+};
 const englishOne: Partial<Record<Message, string>> = {
   "将删除 {count} 条过期记录，收藏不受影响。":
     "Delete {count} expired record? Favorites are kept.",
@@ -65,7 +68,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         language === "en"
           ? ((Number(params.count) === 1 ? englishOne[key] : undefined) ??
             english[key])
-          : key;
+          : (chineseOverrides[key] ?? key);
       return text.replace(/\{(\w+)\}/g, (token, name) =>
         String(params[name] ?? token),
       );
@@ -99,18 +102,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   );
   if (!ready)
     return (
-      <div className="empty-list" role="status">
-        {error ? (
-          <>
-            <p>无法读取语言设置 / Unable to load language settings</p>
-            <p>{error}</p>
-            <button onClick={() => retry((value) => value + 1)}>
-              重试 / Retry
-            </button>
-          </>
-        ) : (
-          "PasteWin…"
-        )}
+      <div className="app-shell">
+        <div className="empty-list" role="status">
+          {error ? (
+            <>
+              <p>无法读取语言设置 / Unable to load language settings</p>
+              <p>{error}</p>
+              <button
+                className="secondary"
+                onClick={() => retry((value) => value + 1)}
+              >
+                重试 / Retry
+              </button>
+            </>
+          ) : (
+            "PasteWin…"
+          )}
+        </div>
       </div>
     );
   return (

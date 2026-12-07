@@ -27,15 +27,18 @@ export const english = {
   还没有收藏: "No favorites yet",
   从第一次复制开始: "Start with your first copy",
   换个关键词再试试: "Try another search",
-  "选中一条记录，点击下方星标。": "Select a record and click the star below.",
-  "复制文字或图片后，就能在这里随时找回。":
-    "Copy text or an image to find it here later.",
+  "在「全部」中选中记录，点击星标或右键收藏":
+    "Select a record in All, then star or right-click it",
+  "复制文字或图片后，就能在这里随时找回":
+    "Copy text or an image to find it here later",
   "单击选择，双击粘贴，右键收藏或删除":
     "Click to select, double-click to paste, right-click for actions",
   " · 含文字": " · includes text",
   加载更多记录: "Load more records",
   所选记录操作: "Selected record actions",
   查看内容: "View content",
+  "查看内容 · Space": "View content · Space",
+  收藏操作: "Favorite",
   取消收藏: "Unfavorite",
   收藏记录: "Favorite record",
   删除记录: "Delete record",
@@ -46,8 +49,8 @@ export const english = {
   "在目标应用中按 Ctrl+Shift+V 唤起后粘贴":
     "Press Ctrl+Shift+V in the target app before pasting",
   粘贴: "Paste",
-  恢复记录: "Resume capture",
-  暂停记录: "Pause",
+  恢复记录: "Resume recording",
+  暂停记录: "Pause recording",
   "已暂停，点击恢复": "Paused; click to resume",
   "正在记录，点击暂停": "Recording; click to pause",
   已暂停: "Paused",
@@ -67,6 +70,7 @@ export const english = {
   粘贴图片: "Paste image",
   关闭提示: "Dismiss notification",
   关闭设置: "Close settings",
+  关闭: "Close",
   读取中: "Loading",
   已开启: "On",
   已关闭: "Off",
@@ -79,7 +83,7 @@ export const english = {
   "{count} 条匹配": "{count} matches",
   "{count} 条记录": "{count} records",
   "版本 {version}": "Version {version}",
-  自动记录: "Auto-save",
+  记录剪贴板: "Record clipboard",
   "运行时保存新复制的文字和图片。":
     "Save new copies while PasteWin is running.",
   继续记录: "Resume",
@@ -92,6 +96,7 @@ export const english = {
   "检查中…": "Checking…",
   已是最新: "Up to date",
   暂无更新: "No updates",
+  点击重新检查: "Click to check again",
   "当前 {version}": "Current {version}",
   新版: "New",
   查看详情: "View details",
@@ -100,9 +105,11 @@ export const english = {
   "无法打开发布页，请重试": "Unable to open release page. Try again.",
   "删除所有未收藏记录？无法恢复。":
     "Delete all non-favorites? This cannot be undone.",
+  "删除这条已收藏记录？无法恢复。":
+    "Delete this favorited record? This cannot be undone.",
   已删除未收藏记录: "Non-favorites deleted",
   确认删除: "Delete",
-  清理记录: "Clear history",
-  退出应用: "Quit app",
+  清理未收藏: "Clear non-favorites",
+  退出应用: "Quit",
   "{error}。请关闭设置后重试。": "{error}. Close settings and try again.",
 } as const;

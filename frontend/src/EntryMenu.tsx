@@ -1,22 +1,30 @@
 import { useI18n } from "./i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Star, Trash2 } from "lucide-react";
+import { ClipboardPaste, Copy, Eye, Star, Trash2 } from "lucide-react";
 
 export function EntryMenu({
   x,
   y,
   pinned,
+  canPaste,
   busy,
   onClose,
+  onPaste,
+  onCopy,
+  onPreview,
   onPin,
   onDelete,
 }: {
   x: number;
   y: number;
   pinned: boolean;
+  canPaste: boolean;
   busy: boolean;
   onClose: (restoreFocus?: boolean) => void;
+  onPaste: () => void;
+  onCopy: () => void;
+  onPreview: () => void;
   onPin: () => void;
   onDelete: () => void;
 }) {
@@ -72,6 +80,7 @@ export function EntryMenu({
               "button:not(:disabled)",
             ),
           );
+          if (items.length === 0) return;
           const index = items.indexOf(
             document.activeElement as HTMLButtonElement,
           );
@@ -93,18 +102,74 @@ export function EntryMenu({
           onClose();
       }}
     >
-      <button role="menuitem" disabled={busy} onClick={onPin}>
+      <button
+        role="menuitem"
+        disabled={busy || !canPaste}
+        title={
+          canPaste ? undefined : t("在目标应用中按 Ctrl+Shift+V 唤起后粘贴")
+        }
+        onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onClick={onPaste}
+      >
+        <ClipboardPaste size={14} />
+        <span className="menu-label">{t("粘贴")}</span>
+        <span className="menu-shortcut" aria-hidden="true">
+          Enter
+        </span>
+      </button>
+      <button
+        role="menuitem"
+        disabled={busy}
+        onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onClick={onCopy}
+      >
+        <Copy size={14} />
+        <span className="menu-label">{t("复制")}</span>
+        <span className="menu-shortcut" aria-hidden="true">
+          Ctrl+↵
+        </span>
+      </button>
+      <button
+        role="menuitem"
+        disabled={busy}
+        onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onClick={onPreview}
+      >
+        <Eye size={14} />
+        <span className="menu-label">{t("查看内容")}</span>
+        <span className="menu-shortcut" aria-hidden="true">
+          Space
+        </span>
+      </button>
+      <div className="entry-menu-divider" role="separator" />
+      <button
+        role="menuitem"
+        disabled={busy}
+        onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onClick={onPin}
+      >
         <Star size={14} fill={pinned ? "currentColor" : "none"} />
-        {pinned ? t("取消收藏") : t("收藏")}
+        <span className="menu-label">
+          {pinned ? t("取消收藏") : t("收藏操作")}
+        </span>
       </button>
       <button
         role="menuitem"
         className="entry-menu-delete"
         disabled={busy}
+        onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
         onClick={onDelete}
       >
         <Trash2 size={14} />
-        {t("删除")}
+        <span className="menu-label">{t("删除")}</span>
+        <span className="menu-shortcut" aria-hidden="true">
+          Del
+        </span>
       </button>
     </div>,
     document.body,

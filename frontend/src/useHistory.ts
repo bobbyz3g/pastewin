@@ -14,6 +14,7 @@ export function useHistory(fail: (error: unknown) => void) {
   const current = useRef(view);
   const request = useRef(0);
   const following = useRef(true);
+  const loadingMore = useRef(false);
   const update = useCallback((patch: Partial<typeof view>) => {
     current.current = { ...current.current, ...patch };
     setView(current.current);
@@ -87,8 +88,8 @@ export function useHistory(fail: (error: unknown) => void) {
       ++request.current;
       update({
         ...patch,
-        // Global counts remain valid while the filtered entries are loading.
-        page: { ...current.current.page, entries: [], total: 0 },
+        // Keep previous entries visible while refreshing to prevent blank flashes,
+        // but clear selection immediately so stale actions cannot target old items.
         selected: null,
         loading: true,
       });
@@ -127,13 +128,20 @@ export function useHistory(fail: (error: unknown) => void) {
 
   const more = useCallback(async () => {
     stopFollowing();
+    if (loadingMore.current) return;
     const version = request.current;
     const { query, pinned, page } = current.current;
-    const next = await api("List", query, pinned, page.entries.length);
-    if (version === request.current && current.current.page === page)
-      update({
-        page: { ...next, entries: [...page.entries, ...next.entries] },
-      });
+    if (page.entries.length >= page.total) return;
+    loadingMore.current = true;
+    try {
+      const next = await api("List", query, pinned, page.entries.length);
+      if (version === request.current && current.current.page === page)
+        update({
+          page: { ...next, entries: [...page.entries, ...next.entries] },
+        });
+    } finally {
+      loadingMore.current = false;
+    }
   }, [stopFollowing, update]);
 
   useEffect(() => {

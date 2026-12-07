@@ -20,7 +20,7 @@ test("language changes immediately, preserves content and selection, and survive
   );
   await page.screenshot({ path: testInfo.outputPath("settings-en.png") });
   await dialog
-    .getByRole("button", { name: "Clear history", exact: true })
+    .getByRole("button", { name: "Clear non-favorites", exact: true })
     .scrollIntoViewIfNeeded();
   await page.screenshot({
     path: testInfo.outputPath("settings-en-bottom.png"),
@@ -29,7 +29,7 @@ test("language changes immediately, preserves content and selection, and survive
   await expect(record).toHaveAttribute("aria-pressed", "true");
   await record.click({ button: "right" });
   await expect(
-    page.getByRole("menuitem", { name: "Favorites", exact: true }),
+    page.getByRole("menuitem", { name: "Favorite", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await page

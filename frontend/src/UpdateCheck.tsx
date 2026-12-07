@@ -71,8 +71,13 @@ export function UpdateCheck({ version }: { version: string }) {
         </div>
       </div>
       <button
-        className={`${available && !error ? "primary" : "secondary"} update-button`}
+        className={`${available && !error ? "primary" : "secondary"} update-button ${!error && (result?.status === "current" || result?.status === "ahead") ? "is-checked" : ""}`}
         disabled={checking || opening}
+        title={
+          !error && (result?.status === "current" || result?.status === "ahead")
+            ? t("点击重新检查")
+            : undefined
+        }
         onClick={() => void (available ? openRelease() : check())}
       >
         {checking

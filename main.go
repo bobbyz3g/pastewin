@@ -99,8 +99,8 @@ func run() int {
 		application.InvokeSync(func() {
 			if language == "en" {
 				openItem.SetLabel("Open PasteWin")
-				pauseItem.SetLabel("Pause / Resume capture")
-				quitItem.SetLabel("Exit")
+				pauseItem.SetLabel("Pause / Resume recording")
+				quitItem.SetLabel("Quit")
 			} else {
 				openItem.SetLabel("打开 PasteWin")
 				pauseItem.SetLabel("暂停 / 恢复记录")
