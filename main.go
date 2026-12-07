@@ -1,12 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"embed"
 	"encoding/json"
-	"image"
-	"image/color"
-	"image/png"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -26,6 +22,9 @@ var assets embed.FS
 
 //go:embed build/windows/info.json
 var buildMetadata []byte
+
+//go:embed build/windows/tray-icon.png
+var trayIconBytes []byte
 
 func main() { os.Exit(run()) }
 
@@ -130,27 +129,5 @@ func run() int {
 }
 
 func trayIcon() []byte {
-	i := image.NewNRGBA(image.Rect(0, 0, 32, 32))
-	blue := color.NRGBA{R: 47, G: 92, B: 224, A: 255}
-	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-	for y := 2; y < 30; y++ {
-		for x := 2; x < 30; x++ {
-			i.Set(x, y, blue)
-		}
-	}
-	for y := 9; y < 25; y++ {
-		for x := 10; x < 23; x++ {
-			if x == 10 || x == 22 || y == 9 || y == 24 {
-				i.Set(x, y, white)
-			}
-		}
-	}
-	for y := 6; y < 11; y++ {
-		for x := 13; x < 20; x++ {
-			i.Set(x, y, white)
-		}
-	}
-	var out bytes.Buffer
-	_ = png.Encode(&out, i)
-	return out.Bytes()
+	return trayIconBytes
 }
