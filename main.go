@@ -77,7 +77,6 @@ func run() int {
 				"AutofillServerCommunication",
 			},
 			AdditionalBrowserArgs: []string{
-				"--in-process-gpu",
 				"--disable-extensions",
 				"--disable-component-extensions-with-background-pages",
 				"--disable-background-networking",
