@@ -241,7 +241,9 @@ test("deletion selects the next neighbour, then previous, then empty", async ({
 test("refresh retains a selection on a loaded second page and pinning does not reset it", async ({
   page,
 }) => {
-  await page.getByRole("button", { name: "加载更多记录" }).click();
+  await page.getByRole("main", { name: "剪贴板历史" }).evaluate((list) => {
+    list.scrollTop = list.scrollHeight;
+  });
   await expect(page.locator(".clip")).toHaveCount(65);
   await page.locator(".clip").filter({ hasText: "记录 60 中文测试" }).click();
   await page.getByRole("button", { name: "收藏记录", exact: true }).click();

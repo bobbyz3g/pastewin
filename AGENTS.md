@@ -13,7 +13,7 @@
 
 ## 技术栈与入口
 
-- Go + Wails **v3.0.0-beta.25**，React 18 + TypeScript + Vite，图标使用 lucide-react。
+- Go + Wails **v3.1.0**，React 18 + TypeScript + Vite，图标使用 lucide-react。
 - SQLite 使用 `modernc.org/sqlite`（纯 Go）。以 `go.mod` 和 `frontend/pnpm-lock.yaml` 为实际依赖依据。
 - 当前构建面向 Windows；`build/` 中保留的其他平台模板不表示已经支持这些平台。
 
@@ -78,7 +78,7 @@
 环境：Windows 10/11、Go 1.27.0+、Node.js 22.12+ 或兼容版本、pnpm 12.14.0、WebView2。Wails 默认使用 pnpm 冻结安装，依赖变更须同步 `frontend/pnpm-lock.yaml`；`frontend/pnpm-workspace.yaml` 配置 7 天发布等待期。CLI 与项目 Wails 版本保持一致：
 
 ```powershell
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.25
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 wails3 doctor
 wails3 dev
 ```
@@ -111,7 +111,7 @@ pnpm --dir frontend test       # 本机 Edge 无头浏览器回归，合成数�
 - 安装程序创建的快捷方式显式引用 Wails EXE 图标资源 3（Shell 索引 -3）。替换成功后刷新程序的默认及显式图标缓存项，两种快捷方式都未选时也要刷新。图标变更需验证从旧版同目录升级后实际显示的任务栏按钮。
 - 完成页提供默认勾选的“启动 PasteWin”选项，点击“完成”后按选择启动安装目录中的程序；取消勾选或静默安装不启动。
 - 替换前检查 EXE 写权限，运行中提示确认关闭并继续；确认后按完整 EXE 路径匹配 Wails 隐藏主线程窗口，发送正常退出请求并最多等待 10 秒，再检查写权限。不强杀、不关闭其他目录副本；失败可重试或取消。静默安装不关闭程序，文件占用时直接返回非零。卸载仍要求先退出。复制失败尝试恢复旧 EXE；目录迁移只删除登记位置的程序及卸载文件。禁止递归删除安装目录或用户数据。
-- `build/windows/nsis/close-running.nsh` 依赖 Wails v3.0.0-beta.25 隐藏主线程窗口的 `WM_CLOSE` → `App.Quit` 行为，升级 Wails 时须复核；不能改为关闭可见面板（只会隐藏）。
+- `build/windows/nsis/close-running.nsh` 依赖 Wails v3.1.0 隐藏主线程窗口的 `WM_CLOSE` → `App.Quit` 行为，升级 Wails 时须复核；不能改为关闭可见面板（只会隐藏）。
 - 升级和卸载保留剪贴板数据库及 WebView 配置；未登记的其他便携版副本不会扫描删除。首次安装可选择便携版所在目录来替换其 EXE。
 - 安装不默认开启自启；目录迁移只更新指向旧安装 EXE 的自启命令，卸载只删除指向被卸载 EXE 的自启命令，保留其他副本的登记。测试用 `RUN_KEY` 覆盖到随机隔离键，不写真实启动项。
 - `build/windows/test-installer.ps1 -NsisPath <makensis.exe>` 使用随机应用标识、独立目录和虚拟 EXE 测试安装/同目录升级/目录迁移/文件占用/快捷方式/卸载，以及无剪贴板功能的窗口程序测试正常退出、路径隔离、退出后替换和超时，不能操作真实剪贴板库。

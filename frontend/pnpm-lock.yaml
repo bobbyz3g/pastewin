@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@wailsio/runtime':
-        specifier: 3.0.0-beta.25
-        version: 3.0.0-beta.25
+        specifier: 3.1.0
+        version: 3.1.0
       lucide-react:
         specifier: ^1.48.0
         version: 1.48.0(react@18.3.1)
@@ -332,8 +332,8 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@wailsio/runtime@3.0.0-beta.25':
-    resolution: {integrity: sha512-VjymRlaTJWQULr94R4XivNypJUrWWxsNA+vi8aBhREri2JWg4UUJdMhBM9vzPC0cFWH3tioHNJgxpne36OynyA==}
+  '@wailsio/runtime@3.1.0':
+    resolution: {integrity: sha512-noEAedvRyO8TLCrqhGwzrp+mbMxAIDa2rYmdJQOzvJV9MxgaZeXAJGNBiMiKMTSSy4ESOtQi4VH/5heSzi6ZmA==}
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
@@ -613,7 +613,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.3.1
 
-  '@wailsio/runtime@3.0.0-beta.25': {}
+  '@wailsio/runtime@3.1.0': {}
 
   csstype@3.2.3: {}
 

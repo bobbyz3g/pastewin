@@ -8,12 +8,12 @@ Development targets Windows 10/11 with Go 1.27.0+, Node.js 22.12+ or a compatibl
 
 Install the pinned package manager with `npm install --global pnpm@12.14.0` if needed. Wails development and production builds use pnpm with `--frozen-lockfile`. After changing dependencies, update and commit `frontend/pnpm-lock.yaml`. The frontend's `pnpm-workspace.yaml` sets a seven-day minimum release age for dependency resolution; pnpm 12 reads this setting from YAML, not `.npmrc`.
 
-The project uses Wails **v3.0.0-beta.25**, React 18, TypeScript, Vite, lucide-react, and the pure-Go `modernc.org/sqlite` driver. Exact dependencies are recorded in [go.mod](../go.mod) and [pnpm-lock.yaml](../frontend/pnpm-lock.yaml).
+The project uses Wails **v3.1.0**, React 18, TypeScript, Vite, lucide-react, and the pure-Go `modernc.org/sqlite` driver. Exact dependencies are recorded in [go.mod](../go.mod) and [pnpm-lock.yaml](../frontend/pnpm-lock.yaml).
 
 From the repository root:
 
 ```powershell
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.25
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 wails3 doctor
 wails3 dev
 ```

@@ -1,4 +1,4 @@
-; Wails v3.0.0-beta.25 routes WM_CLOSE on this hidden window to App.Quit,
+; Wails v3.1.0 routes WM_CLOSE on this hidden window to App.Quit,
 ; including service shutdown. WM_CLOSE on the visible panel only hides it.
 ; Recheck this contract when upgrading Wails.
 ; Input: executable path on the stack. Output: 0 only after a matching process
