@@ -108,6 +108,7 @@ pnpm --dir frontend test       # 本机 Edge 无头浏览器回归，合成数�
 - `build/windows/package.ps1` 在 `.work/package-<arch>` 生产构建并生成 `bin/pastewin-<version>-<arch>-setup.exe`。支持 `-NsisPath`、`-Arch`、`-OutputDir`，版本取自 `build/windows/info.json`。
 - `build/windows/nsis/project.nsi` 是项目定制脚本，不依赖旧的 `wails_tools.nsh` 模板；不要用 Wails 模板生成命令覆盖。仅当前用户安装，HKCU 卸载登记标识为 `dev.pastewin.app`。
 - 默认目录为 `%LOCALAPPDATA%\Programs\PasteWin`；中文向导可修改目录，独立选择桌面/开始菜单快捷方式。升级沿用旧目录和选择，用户仍可更改。
+- 安装程序创建的快捷方式显式引用 Wails EXE 图标资源 3（Shell 索引 -3）。替换成功后刷新程序的默认及显式图标缓存项，两种快捷方式都未选时也要刷新。图标变更需验证从旧版同目录升级后实际显示的任务栏按钮。
 - 完成页提供默认勾选的“启动 PasteWin”选项，点击“完成”后按选择启动安装目录中的程序；取消勾选或静默安装不启动。
 - 替换前检查 EXE 写权限，运行中提示确认关闭并继续；确认后按完整 EXE 路径匹配 Wails 隐藏主线程窗口，发送正常退出请求并最多等待 10 秒，再检查写权限。不强杀、不关闭其他目录副本；失败可重试或取消。静默安装不关闭程序，文件占用时直接返回非零。卸载仍要求先退出。复制失败尝试恢复旧 EXE；目录迁移只删除登记位置的程序及卸载文件。禁止递归删除安装目录或用户数据。
 - `build/windows/nsis/close-running.nsh` 依赖 Wails v3.0.0-beta.25 隐藏主线程窗口的 `WM_CLOSE` → `App.Quit` 行为，升级 Wails 时须复核；不能改为关闭可见面板（只会隐藏）。

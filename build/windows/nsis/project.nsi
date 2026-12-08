@@ -5,6 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "WinVer.nsh"
 !include "nsDialogs.nsh"
+!include "Win\COM.nsh"
 
 !ifndef APP_ID
 !define APP_ID "dev.pastewin.app"
@@ -13,6 +14,10 @@ Unicode true
 !define APP_NAME "PasteWin"
 !endif
 !define EXE "pastewin.exe"
+; Wails embeds its Windows application icon as group resource 3.
+!define APP_ICON_INDEX -3
+!define SHCNE_UPDATEITEM 0x2000
+!define SHCNF_PATHW_FLUSH 0x1005
 !define UNINSTALLER "uninstall-pastewin.exe"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
 !ifndef RUN_KEY
@@ -206,6 +211,42 @@ Function EnsureWebView
   ${EndIf}
 FunctionEnd
 
+; CreateShortcut stores its icon index in 12 unsigned bits (-3 becomes 4093).
+; Use the Shell link API for the signed resource ID. Keep an ordinary working
+; shortcut if the optional explicit icon cannot be saved.
+Function CreateAppShortcut
+  Pop $0
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r1 ".r2"
+  ${If} $2 = 0
+    ${IShellLink::SetPath} $1 '("$INSTDIR\${EXE}").r2'
+    ${If} $2 = 0
+      ${IShellLink::SetWorkingDirectory} $1 '("$INSTDIR")'
+      ${IShellLink::SetIconLocation} $1 '("$INSTDIR\${EXE}",${APP_ICON_INDEX}).r2'
+    ${EndIf}
+    ${If} $2 = 0
+      ${IUnknown::QueryInterface} $1 '("${IID_IPersistFile}",.r3).r2'
+      ${If} $2 = 0
+        ${IPersistFile::Save} $3 '("$0",1).r2'
+        ${IUnknown::Release} $3 ""
+      ${EndIf}
+    ${EndIf}
+    ${IUnknown::Release} $1 ""
+  ${EndIf}
+  ${If} $2 != 0
+    CreateShortcut "$0" "$INSTDIR\${EXE}"
+  ${EndIf}
+  System::Call 'shell32::SHChangeNotify(i ${SHCNE_UPDATEITEM}, i ${SHCNF_PATHW_FLUSH}, w r0, p 0)'
+FunctionEnd
+
+; Older shortcuts used the EXE's default icon (index 0). Explorer can cache
+; that separately from a shortcut naming the icon resource explicitly.
+!macro RefreshAppIcon INDEX
+  System::Call 'shell32::Shell_GetCachedImageIndexW(w "$INSTDIR\${EXE}", i ${INDEX}, i 0) i .r0'
+  ${If} $0 >= 0
+    System::Call 'shell32::SHUpdateImageW(w "$INSTDIR\${EXE}", i ${INDEX}, i 0, i r0)'
+  ${EndIf}
+!macroend
+
 Section "安装"
   InitPluginsDir
   Call EnsureWebView
@@ -297,11 +338,16 @@ Section "安装"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   ${If} $DesktopChoice = ${BST_CHECKED}
-    CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${EXE}"
+    Push "$DESKTOP\${APP_NAME}.lnk"
+    Call CreateAppShortcut
   ${EndIf}
   ${If} $MenuChoice = ${BST_CHECKED}
-    CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${EXE}"
+    Push "$SMPROGRAMS\${APP_NAME}.lnk"
+    Call CreateAppShortcut
   ${EndIf}
+  !insertmacro RefreshAppIcon 0
+  !insertmacro RefreshAppIcon ${APP_ICON_INDEX}
+  System::Call 'shell32::SHChangeNotify(i ${SHCNE_UPDATEITEM}, i ${SHCNF_PATHW_FLUSH}, w "$INSTDIR\${EXE}", p 0)'
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "PasteWin"

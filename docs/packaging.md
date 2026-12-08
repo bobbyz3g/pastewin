@@ -31,6 +31,8 @@ The finish page includes a checked-by-default “启动 PasteWin” option. Clic
 
 An upgrade reuses the registered directory and shortcut choices, which the user can change. If the executable is in use, the installer offers to close the matching PasteWin process and continue. It checks the full executable path and requests normal shutdown through the hidden main-thread window in Wails v3.0.0-beta.25, waiting up to ten seconds. It does not forcibly terminate an unresponsive process or close another installation. If shutdown or file access fails, the user can retry or cancel; replacement requires a successful write-access check. A copy failure triggers an attempt to restore the old executable.
 
+After replacing the executable, setup refreshes its default and explicit icon entries in the Windows Shell cache. Both selected shortcuts point to the application icon embedded in the installed EXE (resource ID 3). The refresh also runs when both shortcuts are disabled, so the next launch from the EXE can show the updated taskbar icon.
+
 Changing the install directory removes only the registered old program and uninstall files. Unregistered portable copies are not scanned or removed. Installing into a portable copy's directory can replace that executable.
 
 Users can uninstall through Windows Installed Apps or `uninstall-pastewin.exe` in the installation directory. Upgrades and uninstall preserve `%APPDATA%\PasteWin\history.db` and WebView settings, as well as unrelated files in the installation directory.

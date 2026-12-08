@@ -78,13 +78,22 @@ try {
     $shell = New-Object -ComObject WScript.Shell
     foreach ($link in @($desktopLink, $menuLink)) {
         Assert (Test-Path $link) 'Selected shortcut missing'
-        Assert ($shell.CreateShortcut($link).TargetPath -eq "$newDir\pastewin.exe") 'Shortcut target incorrect'
+        $shortcut = $shell.CreateShortcut($link)
+        Assert ($shortcut.TargetPath -eq "$newDir\pastewin.exe") 'Shortcut target incorrect'
+        Assert ($shortcut.IconLocation -eq "$newDir\pastewin.exe,-3") "Unexpected shortcut icon after migration: $($shortcut.IconLocation)"
     }
     Write-Host 'PASS: directory migration, both shortcuts, unrelated files and data preserved'
     Assert ((Get-ItemPropertyValue $runPath $testId) -eq $newCommand) 'Migration left stale startup path'
 
+    # Reproduce the implicit icon location written by installers before the icon fix.
+    Remove-Item -LiteralPath $menuLink
+    $legacy = $shell.CreateShortcut($menuLink)
+    $legacy.TargetPath = "$newDir\pastewin.exe"
+    $legacy.Save()
+    Assert ($shell.CreateShortcut($menuLink).IconLocation -eq ',0') 'Legacy shortcut fixture has an explicit icon'
     Run-Installer $v2 '/S /DESKTOP=0 /STARTMENU=1'
     Assert (!(Test-Path $desktopLink) -and (Test-Path $menuLink)) 'Shortcut choices not independent'
+    Assert ($shell.CreateShortcut($menuLink).IconLocation -eq "$newDir\pastewin.exe,-3") 'Same-path upgrade retained the legacy shortcut icon'
     Set-Content "$newDir\keep.txt" 'retain after uninstall'
     $uninstaller = Join-Path $testRoot 'uninstall-test.exe'
     Copy-Item "$newDir\uninstall-pastewin.exe" $uninstaller
