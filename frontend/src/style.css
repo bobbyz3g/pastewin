@@ -4,7 +4,6 @@
   color: #1d1d1f;
   background: transparent;
   font-synthesis: none;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   font-size: 12px;
 
@@ -387,6 +386,8 @@ kbd {
   gap: 6px 11px;
   width: 100%;
   min-height: 86px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 86px;
   padding: 13px 12px;
   margin: 0 0 10px;
   background: var(--glass-card);

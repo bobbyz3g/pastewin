@@ -23,7 +23,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, imageURL, listen, preview, type Entry, type Status } from "./api";
+import {
+  api,
+  bootstrap,
+  imageURL,
+  listen,
+  preview,
+  type Entry,
+  type Status,
+} from "./api";
 import { useHistory } from "./useHistory";
 import { EntryMenu } from "./EntryMenu";
 import { UpdateCheck } from "./UpdateCheck";
@@ -32,15 +40,21 @@ import buildInfo from "../../build/windows/info.json";
 import "./style.css";
 import "./liquid-glass.css";
 
-const time = (value: number, language: string) =>
-  new Date(value).toLocaleTimeString(language, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+const time = (value: number, language: string) => {
+  let formatter = timeFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    timeFormatters.set(language, formatter);
+  }
+  return formatter.format(value);
+};
 const isURL = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
-const recordTime = (value: number, language: string) => {
+const recordTime = (value: number, language: string, today: Date) => {
   const date = new Date(value);
-  const today = new Date();
   if (
     date.getFullYear() === today.getFullYear() &&
     date.getMonth() === today.getMonth() &&
@@ -131,7 +145,9 @@ export default function App() {
     scrollTop: number;
   } | null>(null);
   const [entry, setEntry] = useState<Entry | null>(null);
-  const [status, setStatus] = useState<Status | null>(null),
+  const [status, setStatus] = useState<Status | null>(
+      () => bootstrap?.status ?? null,
+    ),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(
       null,
@@ -212,18 +228,21 @@ export default function App() {
     [fail],
   );
   useEffect(() => {
+    if (!details || selected === null) {
+      setEntry(null);
+      return;
+    }
     let active = true;
     setEntry(null);
-    if (selected !== null)
-      api("Get", selected)
-        .then((e) => {
-          if (active) setEntry(e);
-        })
-        .catch(fail);
+    api("Get", selected)
+      .then((e) => {
+        if (active) setEntry(e);
+      })
+      .catch(fail);
     return () => {
       active = false;
     };
-  }, [selected, page, fail]);
+  }, [details, selected, page, fail]);
   useEffect(() => {
     let disposed = false;
     const cleanup: Array<() => void> = [];
@@ -265,7 +284,7 @@ export default function App() {
     };
   }, [refresh, reopen, loadStatus, notify, fail]);
   useEffect(() => {
-    void loadStatus();
+    if (!bootstrap?.status) void loadStatus();
     searchRef.current?.focus();
     return () => clearTimeout(noticeTimer.current);
   }, [loadStatus]);
@@ -311,10 +330,20 @@ export default function App() {
       previewContentRef.current?.focus({ preventScroll: true });
     } else if (!details && d?.open) d.close();
   }, [details]);
+  const didMountScroll = useRef(false);
   useLayoutEffect(() => {
+    if (!didMountScroll.current) {
+      didMountScroll.current = true;
+      return;
+    }
     if (following.current) listRef.current?.scrollTo({ top: 0 });
   }, [page, following]);
+  const didMountScrollIntoView = useRef(false);
   useEffect(() => {
+    if (!didMountScrollIntoView.current) {
+      didMountScrollIntoView.current = true;
+      return;
+    }
     if (contextMenu) return;
     const card =
       listRef.current?.querySelector<HTMLButtonElement>(".clip.selected");
@@ -420,10 +449,14 @@ export default function App() {
           const target = e.target as HTMLElement;
           if (target.closest("button")) return;
           if (window.getSelection()?.toString()) return;
-          if (e.ctrlKey && entry) {
+          if (e.ctrlKey && (entry || selectedItem)) {
             e.preventDefault();
             copy();
-          } else if (!e.ctrlKey && entry && status?.canPaste) {
+          } else if (
+            !e.ctrlKey &&
+            (entry || selectedItem) &&
+            status?.canPaste
+          ) {
             e.preventDefault();
             setDetails(false);
             paste();
@@ -513,6 +546,7 @@ export default function App() {
     deleteSelected,
     fail,
   ]);
+  const today = new Date();
   return (
     <div
       className="app-shell"
@@ -727,7 +761,7 @@ export default function App() {
                     />
                   )}
                   <time dateTime={new Date(item.updatedAt).toISOString()}>
-                    {recordTime(item.updatedAt, language)}
+                    {recordTime(item.updatedAt, language, today)}
                   </time>
                 </span>
               </span>

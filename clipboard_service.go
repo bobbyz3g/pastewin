@@ -48,6 +48,7 @@ type ClipboardService struct {
 	lastCaptured       uint32
 	captures           chan captureJob
 	cleanupDate        string // Protected by opMu; only successful maintenance advances it.
+	language           string // Protected by stateMu; cached copy of settings.language.
 }
 
 func dataDirectory() (string, error) {
@@ -71,25 +72,44 @@ func (s *ClipboardService) ServiceStartup(ctx context.Context, _ application.Ser
 		return err
 	}
 	s.databasePath = filepath.Join(dir, "history.db")
+	s.ctx, s.cancel = context.WithCancel(ctx)
+	watchCh := make(chan struct {
+		m   *native.Monitor
+		err error
+	}, 1)
+	go func() {
+		m, watchErr := native.Watch(s.ctx)
+		watchCh <- struct {
+			m   *native.Monitor
+			err error
+		}{m, watchErr}
+	}()
 	store, err := history.Open(s.databasePath)
 	if err != nil {
+		s.cancel()
+		if res := <-watchCh; res.m != nil {
+			res.m.Wait()
+		}
 		return err
 	}
 	s.store = store
-	s.cleanupHistory()
-	s.paused = store.Paused()
-	s.ctx, s.cancel = context.WithCancel(ctx)
-	m, err := native.Watch(s.ctx)
-	if err != nil {
+	paused, language := store.StartupSettings()
+	s.paused = paused
+	s.stateMu.Lock()
+	s.language = language
+	s.stateMu.Unlock()
+	res := <-watchCh
+	if res.err != nil {
 		s.cancel()
 		store.Close()
-		return err
+		return res.err
 	}
-	s.monitor = m
+	s.monitor = res.m
 	s.icons = appicon.New(s.ctx, native.ApplicationIcon)
 	s.captures = make(chan captureJob, 1)
 	s.wg.Add(2)
 	go s.processCaptures()
+	s.wg.Go(s.cleanupHistory)
 	s.wg.Go(s.maintainHistory)
 	go func() {
 		defer s.wg.Done()
@@ -97,7 +117,7 @@ func (s *ClipboardService) ServiceStartup(ctx context.Context, _ application.Ser
 			select {
 			case <-s.ctx.Done():
 				return
-			case <-m.Changes:
+			case <-res.m.Changes:
 				s.capture()
 			}
 		}
@@ -275,13 +295,31 @@ func (s *ClipboardService) show() {
 	s.app.Event.Emit("panel:shown", reset)
 }
 
-func (s *ClipboardService) Language() (string, error) { return s.store.Language() }
+func (s *ClipboardService) Language() (string, error) {
+	s.stateMu.Lock()
+	cached := s.language
+	s.stateMu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+	lang, err := s.store.Language()
+	if err == nil {
+		s.stateMu.Lock()
+		s.language = lang
+		s.stateMu.Unlock()
+	}
+	return lang, err
+}
 func (s *ClipboardService) SetLanguage(language string) error {
 	if err := s.store.SetLanguage(language); err != nil {
 		return err
 	}
-	if s.updateTrayLanguage != nil {
-		s.updateTrayLanguage(language)
+	s.stateMu.Lock()
+	s.language = language
+	updateTray := s.updateTrayLanguage
+	s.stateMu.Unlock()
+	if updateTray != nil {
+		updateTray(language)
 	}
 	return nil
 }

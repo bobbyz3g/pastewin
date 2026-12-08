@@ -97,3 +97,39 @@ func TestAsyncCloseDrainsAndReportsOverflow(t *testing.T) {
 		t.Fatal("accepted after close")
 	}
 }
+
+func TestAsyncLoggerSupportsAttrsGroupsAndOversizeDrop(t *testing.T) {
+	l, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Logger().With("component", "startup").WithGroup("meta").Info("ready", "ok", true)
+	l.Logger().Info("huge", "blob", strings.Repeat("x", 17<<10))
+	l.Close()
+	files, err := filepath.Glob(filepath.Join(l.sink.dir, "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected ready + drop summary, got %d lines: %s", len(lines), data)
+	}
+	var first, second map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := first["meta"].(map[string]any)
+	if first["msg"] != "ready" || first["component"] != "startup" || meta["ok"] != true {
+		t.Fatalf("unexpected first record: %+v", first)
+	}
+	if second["msg"] != "log_records_dropped" || second["count"] != float64(1) {
+		t.Fatalf("unexpected drop summary: %+v", second)
+	}
+}

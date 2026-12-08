@@ -37,6 +37,9 @@ func TestLanguagePersistsWithoutChangingHistory(t *testing.T) {
 	if language, err := s.Language(); err != nil || language != "en" {
 		t.Fatalf("reopened: %q, %v", language, err)
 	}
+	if paused, language := s.StartupSettings(); !paused || language != "en" {
+		t.Fatalf("startup settings: paused=%v language=%q", paused, language)
+	}
 	if !s.Paused() {
 		t.Fatal("language change reset pause state")
 	}

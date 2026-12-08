@@ -2,6 +2,8 @@
 package diagnostics
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,13 +18,25 @@ import (
 )
 
 const maxFileBytes = 10 << 20
+const maxRecordBytes = 16 << 10
+
+type handlerOp struct {
+	group string
+	attrs []slog.Attr
+}
+
+type logItem struct {
+	raw    []byte
+	record slog.Record
+	ops    []handlerOp
+}
 
 // Log drops excess records instead of blocking application work. Close drains
 // accepted records; callers must stop producing diagnostics before closing it.
 type Log struct {
 	mu      sync.RWMutex
 	closed  bool
-	queue   chan []byte
+	queue   chan logItem
 	done    chan struct{}
 	dropped atomic.Uint64
 	sink    *rollingFile
@@ -33,28 +47,74 @@ func Open(dir string) (*Log, error) {
 		return nil, err
 	}
 	sink := &rollingFile{dir: dir, pid: os.Getpid(), limit: maxFileBytes}
-	now := time.Now()
-	if err := sink.rotate(now); err != nil {
-		return nil, err
-	}
-	l := &Log{queue: make(chan []byte, 256), done: make(chan struct{}), sink: sink}
+	l := &Log{queue: make(chan logItem, 256), done: make(chan struct{}), sink: sink}
 	go l.run()
 	return l, nil
 }
 
-func (l *Log) Logger() *slog.Logger { return slog.New(slog.NewJSONHandler(l, nil)) }
+// Logger returns an asynchronous slog.Logger that defers JSON encoding and
+// local timestamp formatting to the background writer goroutine.
+func (l *Log) Logger() *slog.Logger { return slog.New(&asyncHandler{log: l}) }
+
+type asyncHandler struct {
+	log *Log
+	ops []handlerOp
+}
+
+func (h *asyncHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *asyncHandler) Handle(_ context.Context, r slog.Record) error {
+	return h.log.enqueue(logItem{
+		record: r.Clone(),
+		ops:    h.ops,
+	})
+}
+func (h *asyncHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if len(attrs) == 0 {
+		return h
+	}
+	copied := make([]slog.Attr, len(attrs))
+	copy(copied, attrs)
+	next := make([]handlerOp, len(h.ops), len(h.ops)+1)
+	copy(next, h.ops)
+	next = append(next, handlerOp{attrs: copied})
+	return &asyncHandler{log: h.log, ops: next}
+}
+func (h *asyncHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	next := make([]handlerOp, len(h.ops), len(h.ops)+1)
+	copy(next, h.ops)
+	next = append(next, handlerOp{group: name})
+	return &asyncHandler{log: h.log, ops: next}
+}
+
+func (l *Log) enqueue(item logItem) error {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.closed {
+		return os.ErrClosed
+	}
+	select {
+	case l.queue <- item:
+	default:
+		l.dropped.Add(1)
+	}
+	return nil
+}
+
 func (l *Log) Write(p []byte) (int, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.closed {
 		return 0, os.ErrClosed
 	}
-	if len(p) > 16<<10 {
+	if len(p) > maxRecordBytes {
 		l.dropped.Add(1)
 		return len(p), nil
 	}
 	select {
-	case l.queue <- append([]byte(nil), p...):
+	case l.queue <- logItem{raw: append([]byte(nil), p...)}:
 	default:
 		l.dropped.Add(1)
 	}
@@ -77,7 +137,13 @@ func (l *Log) run() {
 	defer ticker.Stop()
 	// Report storage failures to stderr once until a successful write. Never
 	// recursively log through this writer or terminate clipboard capture.
+	// Perform initial rotation and expired-log cleanup here so Open does not
+	// block startup on local timezone or filesystem initialization.
 	failed := false
+	if err := l.sink.rotate(time.Now()); err != nil {
+		fmt.Fprintln(os.Stderr, "PasteWin log init failed:", err)
+		failed = true
+	}
 	write := func(p []byte) {
 		if err := l.sink.write(time.Now(), p); err != nil {
 			if !failed {
@@ -94,14 +160,39 @@ func (l *Log) run() {
 			write(append(p, '\n'))
 		}
 	}
+	var buf bytes.Buffer
+	baseHandler := slog.NewJSONHandler(&buf, nil)
+	encodeItem := func(item logItem) []byte {
+		if item.raw != nil {
+			return item.raw
+		}
+		buf.Reset()
+		var h slog.Handler = baseHandler
+		for _, op := range item.ops {
+			if op.group != "" {
+				h = h.WithGroup(op.group)
+			} else if len(op.attrs) > 0 {
+				h = h.WithAttrs(op.attrs)
+			}
+		}
+		_ = h.Handle(context.Background(), item.record)
+		if buf.Len() > maxRecordBytes {
+			l.dropped.Add(1)
+			return nil
+		}
+		return buf.Bytes()
+	}
 	for {
 		select {
-		case p, ok := <-l.queue:
+		case item, ok := <-l.queue:
 			dropped()
 			if !ok {
 				return
 			}
-			write(p)
+			if p := encodeItem(item); len(p) > 0 {
+				write(p)
+			}
+			dropped()
 		case now := <-ticker.C:
 			if l.sink.day != now.Format("2006-01-02") {
 				if err := l.sink.rotate(now); err != nil {

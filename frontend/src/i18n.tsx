@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "./api";
+import { api, bootstrap } from "./api";
 import { english } from "./messages";
 import { englishErrors } from "./messages-errors";
 
@@ -32,11 +32,17 @@ const englishOne: Partial<Record<Message, string>> = {
 };
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, updateLanguage] = useState<Language>("zh-CN");
-  const [ready, setReady] = useState(false);
+  const initialLanguage: Language =
+    bootstrap?.language === "en" ? "en" : "zh-CN";
+  if (bootstrap !== null && typeof document !== "undefined") {
+    document.documentElement.lang = initialLanguage;
+  }
+  const [language, updateLanguage] = useState<Language>(initialLanguage);
+  const [ready, setReady] = useState(bootstrap !== null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
+    if (bootstrap !== null && attempt === 0) return;
     let active = true;
     setError("");
     api("Language")

@@ -55,32 +55,42 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
-	CREATE TABLE IF NOT EXISTS clips (
-	 id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE, text TEXT NOT NULL,
-	 characters INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-	 pinned INTEGER NOT NULL DEFAULT 0);
-	CREATE INDEX IF NOT EXISTS clips_recent ON clips(updated_at DESC);
-	CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
-	if err != nil {
+	if _, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;`); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if err = migrate(db); err != nil {
+	var version int
+	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if version > 2 {
+		db.Close()
+		return nil, errors.New("历史数据库由更新版本创建，请升级 PasteWin")
+	}
+	if version < 2 {
+		_, err = db.Exec(`CREATE TABLE IF NOT EXISTS clips (
+		 id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE, text TEXT NOT NULL,
+		 characters INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+		 pinned INTEGER NOT NULL DEFAULT 0);
+		CREATE INDEX IF NOT EXISTS clips_recent ON clips(updated_at DESC);
+		CREATE INDEX IF NOT EXISTS clips_pinned_recent ON clips(pinned, updated_at DESC);
+		CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		if err = migrate(db, version); err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else {
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS clips_pinned_recent ON clips(pinned, updated_at DESC)`)
 	}
 	return &Store{db: db, imageLimit: MaxImageBytes, now: time.Now}, nil
 }
 
-func migrate(db *sql.DB) error {
-	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
-		return err
-	}
-	if version > 2 {
-		return errors.New("历史数据库由更新版本创建，请升级 PasteWin")
-	}
+func migrate(db *sql.DB, version int) error {
 	if version == 2 {
 		return nil
 	}
@@ -209,16 +219,27 @@ func (s *Store) List(query string, pinned bool, offset int) (Page, error) {
 	if offset < 0 {
 		offset = 0
 	}
-	where := " WHERE instr(lower(text),lower(?))>0"
-	args := []any{query}
-	if pinned {
-		where += " AND pinned=1"
-	}
 	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(pinned),0) FROM clips`).Scan(&page.All, &page.Pinned); err != nil {
 		return page, err
 	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM clips`+where, args...).Scan(&page.Total); err != nil {
-		return page, err
+	var where string
+	var args []any
+	if query == "" {
+		if pinned {
+			where = " WHERE pinned=1"
+			page.Total = page.Pinned
+		} else {
+			page.Total = page.All
+		}
+	} else {
+		where = " WHERE instr(lower(text),lower(?))>0"
+		args = append(args, query)
+		if pinned {
+			where += " AND pinned=1"
+		}
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM clips`+where, args...).Scan(&page.Total); err != nil {
+			return page, err
+		}
 	}
 	args = append(args, 50, offset)
 	rows, err := s.db.Query(`SELECT id,substr(text,1,180),characters,created_at,updated_at,pinned,
@@ -308,6 +329,31 @@ func (s *Store) SetPaused(paused bool) error {
 	}
 	_, err := s.db.Exec(`INSERT INTO settings(key,value) VALUES('paused',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, value)
 	return err
+}
+
+// StartupSettings reads paused and language in a single query.
+func (s *Store) StartupSettings() (paused bool, language string) {
+	language = "zh-CN"
+	rows, err := s.db.Query(`SELECT key,value FROM settings WHERE key IN ('paused','language')`)
+	if err != nil {
+		return false, language
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, value string
+		if rows.Scan(&key, &value) != nil {
+			continue
+		}
+		switch key {
+		case "paused":
+			paused = value == "true"
+		case "language":
+			if value == "en" || value == "zh-CN" {
+				language = value
+			}
+		}
+	}
+	return paused, language
 }
 
 // Language returns the saved UI language. Older databases default to Chinese.

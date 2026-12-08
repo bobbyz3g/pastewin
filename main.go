@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"sync"
+	"time"
 
 	"pastewin/internal/diagnostics"
 	"pastewin/internal/startup"
@@ -62,6 +64,31 @@ func run() int {
 		Name: "PasteWin", Description: "本地剪贴板工作台", Icon: trayIcon(),
 		Services: []application.Service{application.NewService(service)},
 		Assets:   application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: service.imageAssets},
+		Windows: application.WindowsOptions{
+			EnabledFeatures: []string{
+				"NetworkServiceInProcess",
+			},
+			DisabledFeatures: []string{
+				"Translate",
+				"OptimizationHints",
+				"MediaRouter",
+				"DialMediaRouteProvider",
+				"InterestFeedContentSuggestions",
+				"AutofillServerCommunication",
+			},
+			AdditionalBrowserArgs: []string{
+				"--in-process-gpu",
+				"--disable-extensions",
+				"--disable-component-extensions-with-background-pages",
+				"--disable-background-networking",
+				"--disable-sync",
+				"--disable-default-apps",
+				"--no-first-run",
+				"--no-default-browser-check",
+				"--disable-renderer-backgrounding",
+				"--disable-backgrounding-occluded-windows",
+			},
+		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "dev.pastewin.app", OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
 			if service.window != nil && !slices.Contains(data.Args, startup.Argument) {
 				service.show()
@@ -81,44 +108,63 @@ func run() int {
 	})
 	service.window = window
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { window.Hide(); e.Cancel() })
-	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon())
-	tray.SetTooltip("PasteWin · Ctrl+Shift+V")
-	menu := app.NewMenu()
-	openItem := menu.Add("打开 PasteWin").OnClick(func(_ *application.Context) { service.show() })
-	pauseItem := menu.Add("暂停 / 恢复记录").OnClick(func(_ *application.Context) {
-		if err := service.SetPaused(!service.Status().Paused); err != nil {
-			service.report(err)
-		}
-	})
-	menu.AddSeparator()
-	quitItem := menu.Add("退出").OnClick(func(_ *application.Context) { app.Quit() })
-	tray.SetMenu(menu)
-	service.updateTrayLanguage = func(language string) {
-		application.InvokeSync(func() {
-			if language == "en" {
-				openItem.SetLabel("Open PasteWin")
-				pauseItem.SetLabel("Pause / Resume recording")
-				quitItem.SetLabel("Quit")
-			} else {
-				openItem.SetLabel("打开 PasteWin")
-				pauseItem.SetLabel("暂停 / 恢复记录")
-				quitItem.SetLabel("退出")
+	var trayOnce sync.Once
+	setupTrayAndHotkey := func() {
+		trayOnce.Do(func() {
+			tray := app.SystemTray.New()
+			tray.SetIcon(trayIcon())
+			tray.SetTooltip("PasteWin · Ctrl+Shift+V")
+			menu := app.NewMenu()
+			openItem := menu.Add("打开 PasteWin").OnClick(func(_ *application.Context) { service.show() })
+			pauseItem := menu.Add("暂停 / 恢复记录").OnClick(func(_ *application.Context) {
+				if err := service.SetPaused(!service.Status().Paused); err != nil {
+					service.report(err)
+				}
+			})
+			menu.AddSeparator()
+			quitItem := menu.Add("退出").OnClick(func(_ *application.Context) { app.Quit() })
+			tray.SetMenu(menu)
+			tray.OnClick(service.show)
+			tray.OnRightClick(tray.OpenMenu)
+			updateTray := func(language string) {
+				application.InvokeSync(func() {
+					if language == "en" {
+						openItem.SetLabel("Open PasteWin")
+						pauseItem.SetLabel("Pause / Resume recording")
+						quitItem.SetLabel("Quit")
+					} else {
+						openItem.SetLabel("打开 PasteWin")
+						pauseItem.SetLabel("暂停 / 恢复记录")
+						quitItem.SetLabel("退出")
+					}
+				})
 			}
-
+			service.stateMu.Lock()
+			service.updateTrayLanguage = updateTray
+			service.stateMu.Unlock()
+			if language, err := service.Language(); err == nil && language == "en" {
+				updateTray(language)
+			}
+			if err := app.GlobalShortcut.Register("Ctrl+Shift+V", service.show); err != nil {
+				service.stateMu.Lock()
+				slog.Warn("hotkey_register_failed", "error", err)
+				service.hotkeyError = "快捷键已被占用，请从托盘打开面板"
+				service.stateMu.Unlock()
+				app.Event.Emit("status:changed")
+			}
 		})
 	}
-	tray.OnClick(service.show)
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
-		if language, err := service.Language(); err == nil {
-			service.updateTrayLanguage(language)
+	autostart := slices.Contains(os.Args[1:], startup.Argument)
+	window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(_ *application.WindowEvent) {
+		if !autostart {
+			go setupTrayAndHotkey()
 		}
-		if err := app.GlobalShortcut.Register("Ctrl+Shift+V", service.show); err != nil {
-			service.stateMu.Lock()
-			slog.Warn("hotkey_register_failed", "error", err)
-			service.hotkeyError = "快捷键已被占用，请从托盘打开面板"
-			service.stateMu.Unlock()
-			app.Event.Emit("status:changed")
+	})
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		if autostart {
+			go setupTrayAndHotkey()
+		} else {
+			time.AfterFunc(1500*time.Millisecond, setupTrayAndHotkey)
 		}
 	})
 	if err := app.Run(); err != nil {

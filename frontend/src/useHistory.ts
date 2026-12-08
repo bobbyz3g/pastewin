@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Page } from "./api";
+import { api, bootstrap, type Page } from "./api";
 
 const empty: Page = { entries: [], total: 0, all: 0, pinned: 0 };
 
 export function useHistory(fail: (error: unknown) => void) {
+  const initialPage = bootstrap?.page ?? empty;
+  const hasBootstrap = bootstrap !== null;
   const [view, setView] = useState({
-    page: empty,
-    selected: null as number | null,
+    page: initialPage,
+    selected: hasBootstrap ? (initialPage.entries[0]?.id ?? null) : null,
     query: "",
     pinned: false,
-    loading: true,
+    loading: !hasBootstrap,
   });
   const current = useRef(view);
   const request = useRef(0);
   const following = useRef(true);
   const loadingMore = useRef(false);
+  const initialEffect = useRef(true);
   const update = useCallback((patch: Partial<typeof view>) => {
     current.current = { ...current.current, ...patch };
     setView(current.current);
@@ -145,9 +148,15 @@ export function useHistory(fail: (error: unknown) => void) {
   }, [stopFollowing, update]);
 
   useEffect(() => {
-    const timer = setTimeout(() => void refresh(), 120);
+    if (initialEffect.current) {
+      initialEffect.current = false;
+      if (hasBootstrap) return;
+      void refresh();
+      return;
+    }
+    const timer = setTimeout(() => void refresh(), view.query ? 120 : 0);
     return () => clearTimeout(timer);
-  }, [view.query, view.pinned, refresh]);
+  }, [view.query, view.pinned, refresh, hasBootstrap]);
   useEffect(
     () => () => {
       ++request.current;
