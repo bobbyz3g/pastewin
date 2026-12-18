@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "0.3.8"
+		"file_version": "0.3.9"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "0.3.8",
+			"ProductVersion": "0.3.9",
 			"CompanyName": "PasteWin",
 			"FileDescription": "Local clipboard history for Windows",
 			"LegalCopyright": "© 2026, PasteWin",
