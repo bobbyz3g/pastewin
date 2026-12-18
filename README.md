@@ -49,6 +49,8 @@ PasteWin sends **Ctrl+V** only. It does not send Enter or submit a message. If n
 | --- | --- |
 | Ctrl+Shift+V | Open the history panel |
 | ↑ / ↓ | Select a record |
+| ← / → | Switch between All and Favorites; in a nonempty search field or another text field, move the cursor instead |
+| Ctrl+1 / Ctrl+2 | Switch to All / Favorites (works while typing in search) |
 | Space | Open/close the selected record preview when the list is focused |
 | Enter | Paste the selected record |
 | Ctrl+Enter | Copy the selected record without pasting |

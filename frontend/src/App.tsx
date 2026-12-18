@@ -161,6 +161,9 @@ export default function App() {
   const [autoStart, setAutoStart] = useState<boolean | null>(null),
     [autoStartError, setAutoStartError] = useState("");
   const searchRef = useRef<HTMLInputElement>(null),
+    tabSegmentRef = useRef<HTMLDivElement>(null),
+    allTabRef = useRef<HTMLButtonElement>(null),
+    pinnedTabRef = useRef<HTMLButtonElement>(null),
     listRef = useRef<HTMLElement>(null),
     dialogRef = useRef<HTMLDialogElement>(null),
     detailRef = useRef<HTMLDialogElement>(null),
@@ -338,6 +341,12 @@ export default function App() {
     }
     if (following.current) listRef.current?.scrollTo({ top: 0 });
   }, [page, following]);
+  const previousPinned = useRef(pinned);
+  useLayoutEffect(() => {
+    if (previousPinned.current === pinned) return;
+    previousPinned.current = pinned;
+    listRef.current?.scrollTo({ top: 0 });
+  }, [pinned]);
   const didMountScrollIntoView = useRef(false);
   useEffect(() => {
     if (!didMountScrollIntoView.current) {
@@ -415,6 +424,20 @@ export default function App() {
   const deleteSelected = useCallback(() => {
     if (selectedItem) requestDelete(selectedItem);
   }, [selectedItem, requestDelete]);
+  const switchCategory = useCallback(
+    (nextPinned: boolean) => {
+      const active = document.activeElement;
+      if (tabSegmentRef.current?.contains(active)) {
+        (nextPinned ? pinnedTabRef : allTabRef).current?.focus({
+          preventScroll: true,
+        });
+      } else if (nextPinned !== pinned && active !== searchRef.current) {
+        listRef.current?.focus({ preventScroll: true });
+      }
+      if (nextPinned !== pinned) setPinned(nextPinned);
+    },
+    [pinned, setPinned],
+  );
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.isComposing || settings || contextMenu || confirmDeletePinned)
@@ -462,6 +485,36 @@ export default function App() {
             paste();
           }
         }
+        return;
+      }
+      if (
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        (e.key === "1" || e.key === "2")
+      ) {
+        e.preventDefault();
+        if (!e.repeat) switchCategory(e.key === "2");
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const target = e.target;
+        const editing =
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.closest("input, textarea, select"));
+        if (
+          (editing &&
+            !(target === searchRef.current && !searchRef.current.value)) ||
+          e.ctrlKey ||
+          e.altKey ||
+          e.shiftKey ||
+          e.metaKey
+        )
+          return;
+        e.preventDefault();
+        if (!e.repeat) switchCategory(e.key === "ArrowRight");
         return;
       }
       if (e.key === "Delete") {
@@ -544,6 +597,7 @@ export default function App() {
     copy,
     paste,
     deleteSelected,
+    switchCategory,
     fail,
   ]);
   const today = new Date();
@@ -598,17 +652,26 @@ export default function App() {
         </button>
       </header>
       <nav className="tabs" aria-label={t("历史分类")}>
-        <div className={`tab-segment ${pinned ? "show-pinned" : ""}`}>
+        <div
+          ref={tabSegmentRef}
+          className={`tab-segment ${pinned ? "show-pinned" : ""}`}
+        >
           <button
+            ref={allTabRef}
             className={!pinned ? "active" : ""}
             aria-pressed={!pinned}
+            aria-keyshortcuts="Control+1 ArrowLeft"
+            title={t("全部 · Ctrl+1 / ←")}
             onClick={() => setPinned(false)}
           >
             {t("全部")} <span>{page.all}</span>
           </button>
           <button
+            ref={pinnedTabRef}
             className={pinned ? "active" : ""}
             aria-pressed={pinned}
+            aria-keyshortcuts="Control+2 ArrowRight"
+            title={t("收藏 · Ctrl+2 / →")}
             onClick={() => setPinned(true)}
           >
             <Star size={12} />

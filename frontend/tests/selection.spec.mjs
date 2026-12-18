@@ -437,3 +437,138 @@ test("clicking a card still allows Enter to paste, Ctrl+Enter to copy, and previ
     .poll(() => page.evaluate(() => window.historyTest.pastes))
     .toEqual([3, 3]);
 });
+
+test("ArrowLeft/ArrowRight and Ctrl+1/Ctrl+2 switch categories while respecting text editing", async ({
+  page,
+}) => {
+  const allTab = page.getByRole("button", { name: /^全部 \d/ });
+  const pinnedTab = page.getByRole("button", { name: /^收藏 \d/ });
+
+  // From the initial empty search box, ArrowRight switches to Favorites and keeps search focused.
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".clip")).toHaveCount(22);
+  await expect(selected(page)).toContainText("记录 1 中文测试");
+  await expect(search(page)).toBeFocused();
+
+  // ArrowLeft returns to All and keeps search focused.
+  await page.keyboard.press("ArrowLeft");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".clip")).toHaveCount(50);
+  await expect(search(page)).toBeFocused();
+
+  // With text in the search box, ArrowLeft/ArrowRight move the text caret instead of switching tabs.
+  await search(page).fill("记录 4 中文测试");
+  await expect(page.locator(".clip")).toHaveCount(1);
+  const endPos = await search(page).evaluate((el) => el.selectionStart);
+  await page.keyboard.press("ArrowLeft");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  expect(await search(page).evaluate((el) => el.selectionStart)).toBe(
+    endPos - 1,
+  );
+
+  // Ctrl+2 switches to Favorites even while editing search text, preserving the query and focus.
+  await page.keyboard.press("Control+2");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toHaveValue("记录 4 中文测试");
+  await expect(selected(page)).toContainText("记录 4 中文测试");
+
+  // Ctrl+1 returns to All while preserving the query and focus.
+  await page.keyboard.press("Control+1");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toHaveValue("记录 4 中文测试");
+});
+
+test("keyboard category switching preserves list/tab focus, resets scroll, and respects modals and menus", async ({
+  page,
+}) => {
+  const allTab = page.getByRole("button", { name: /^全部 \d/ });
+  const pinnedTab = page.getByRole("button", { name: /^收藏 \d/ });
+  const list = page.getByRole("main");
+
+  // Scroll down and focus an unpinned card that will unmount when switching to Favorites.
+  const unpinnedCard = page
+    .locator(".clip")
+    .filter({ hasText: "记录 20 中文测试" });
+  await unpinnedCard.scrollIntoViewIfNeeded();
+  await unpinnedCard.click();
+  await expect(unpinnedCard).toBeFocused();
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+
+  // Pressing ArrowLeft while already on All keeps focus on the card unchanged.
+  await page.keyboard.press("ArrowLeft");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  await expect(unpinnedCard).toBeFocused();
+
+  // Switching to Favorites resets scroll, keeps focus in the list, and lets Space open preview.
+  await page.keyboard.press("ArrowRight");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(selected(page)).toContainText("记录 1 中文测试");
+  await expect(list).toBeFocused();
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press("Space");
+  const previewDialog = page.getByRole("dialog", { name: "内容预览" });
+  await expect(previewDialog).toBeVisible();
+
+  // Shortcuts must not switch categories while preview dialog is open.
+  await page.keyboard.press("Control+1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Space");
+  await expect(previewDialog).not.toBeVisible();
+
+  // Shortcuts must not switch categories while context menu is open.
+  await selected(page).focus();
+  await selected(page).press("Shift+F10");
+  await expect(page.getByRole("menu", { name: "记录操作" })).toBeVisible();
+  await page.keyboard.press("Control+1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+
+  // Shortcuts must not switch categories while settings dialog is open.
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "设置" })).toBeVisible();
+  await page.keyboard.press("Control+1");
+  await page.keyboard.press("ArrowLeft");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+
+  // Modifiers and IME composition do not trigger category switching.
+  await list.focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Control+Shift+1");
+  await list.dispatchEvent("keydown", { key: "ArrowLeft", isComposing: true });
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+
+  // Tab bar focus moves between All and Favorites buttons when switching via keyboard.
+  await pinnedTab.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  await expect(allTab).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(pinnedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(pinnedTab).toBeFocused();
+
+  // Switching to an empty Favorites list still keeps focus inside the list so ArrowLeft recovers.
+  await page.keyboard.press("Control+1");
+  await page.evaluate(() => {
+    window.historyTest.entries.forEach((e) => {
+      e.pinned = false;
+    });
+    window.dispatchEvent(new CustomEvent("history:changed"));
+  });
+  await expect(pinnedTab).toHaveText("收藏 0");
+  await page.locator(".clip").first().click();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("还没有收藏")).toBeVisible();
+  await expect(list).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".clip")).toHaveCount(50);
+});
